@@ -1,7 +1,7 @@
 package consul
 
 import (
-	"fmt"
+	"context"
 	"io"
 	"log"
 	"log/slog"
@@ -16,7 +16,7 @@ type clog struct{}
 
 var _ hclog.Logger = logger
 
-func (l clog) Log(level hclog.Level, msg string, args ...interface{}) {
+func (l clog) Log(level hclog.Level, msg string, args ...any) {
 	switch level {
 	case hclog.NoLevel, hclog.Off:
 	case hclog.Trace:
@@ -32,51 +32,51 @@ func (l clog) Log(level hclog.Level, msg string, args ...interface{}) {
 	}
 }
 
-func (l clog) Trace(msg string, args ...interface{}) {
-	slog.Debug(fmt.Sprintf(msg, args...))
+func (l clog) Trace(msg string, args ...any) {
+	slog.Debug(msg, args...)
 }
 
-func (l clog) Debug(msg string, args ...interface{}) {
-	slog.Debug(fmt.Sprintf(msg, args...))
+func (l clog) Debug(msg string, args ...any) {
+	slog.Debug(msg, args...)
 }
 
-func (l clog) Info(msg string, args ...interface{}) {
-	slog.Info(fmt.Sprintf(msg, args...))
+func (l clog) Info(msg string, args ...any) {
+	slog.Info(msg, args...)
 }
 
-func (l clog) Warn(msg string, args ...interface{}) {
-	slog.Warn(fmt.Sprintf(msg, args...))
+func (l clog) Warn(msg string, args ...any) {
+	slog.Warn(msg, args...)
 }
 
-func (l clog) Error(msg string, args ...interface{}) {
-	slog.Error(fmt.Sprintf(msg, args...))
+func (l clog) Error(msg string, args ...any) {
+	slog.Error(msg, args...)
 }
 
 func (l clog) IsTrace() bool {
-	return true
+	return slog.Default().Enabled(context.Background(), slog.LevelDebug)
 }
 
 func (l clog) IsDebug() bool {
-	return true
+	return slog.Default().Enabled(context.Background(), slog.LevelDebug)
 }
 
 func (l clog) IsInfo() bool {
-	return true
+	return slog.Default().Enabled(context.Background(), slog.LevelInfo)
 }
 
 func (l clog) IsWarn() bool {
-	return true
+	return slog.Default().Enabled(context.Background(), slog.LevelWarn)
 }
 
 func (l clog) IsError() bool {
-	return true
+	return slog.Default().Enabled(context.Background(), slog.LevelError)
 }
 
-func (l clog) ImpliedArgs() []interface{} {
-	return []interface{}{}
+func (l clog) ImpliedArgs() []any {
+	return []any{}
 }
 
-func (l clog) With(_ ...interface{}) hclog.Logger {
+func (l clog) With(_ ...any) hclog.Logger {
 	return logger
 }
 

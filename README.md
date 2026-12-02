@@ -1,4 +1,4 @@
-# Harvester ![Running CI](https://github.com/beatlabs/harvester/workflows/Running%20CI/badge.svg) [![Coverage Status](https://coveralls.io/repos/github/beatlabs/harvester/badge.svg?branch=master)](https://coveralls.io/github/beatlabs/harvester?branch=master) [![Go Report Card](https://goreportcard.com/badge/github.com/beatlabs/harvester)](https://goreportcard.com/report/github.com/beatlabs/harvester) [![GoDoc](https://godoc.org/github.com/beatlabs/harvester?status.svg)](https://godoc.org/github.com/beatlabs/harvester) ![GitHub release](https://img.shields.io/github/release/beatlabs/harvester.svg)[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fbeatlabs%2Fharvester.svg?type=shield&issueType=license)](https://app.fossa.com/projects/git%2Bgithub.com%2Fbeatlabs%2Fharvester?ref=badge_shield&issueType=license)
+# Harvester ![Running CI](https://github.com/beatlabs/harvester/workflows/Running%20CI/badge.svg) [![codecov](https://codecov.io/gh/beatlabs/harvester/branch/master/graph/badge.svg)](https://codecov.io/gh/beatlabs/harvester) [![Go Report Card](https://goreportcard.com/badge/github.com/beatlabs/harvester)](https://goreportcard.com/report/github.com/beatlabs/harvester) [![Go Reference](https://pkg.go.dev/badge/github.com/beatlabs/harvester.svg)](https://pkg.go.dev/github.com/beatlabs/harvester) ![GitHub release](https://img.shields.io/github/release/beatlabs/harvester.svg) [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fbeatlabs%2Fharvester.svg?type=shield&issueType=license)](https://app.fossa.com/projects/git%2Bgithub.com%2Fbeatlabs%2Fharvester?ref=badge_shield&issueType=license)
 
 `Harvester` is a configuration library which helps setting up and monitoring configuration values in order to dynamically
 reconfigure your application.
@@ -32,7 +32,7 @@ type Config struct {
 The above defines the following fields:
 
 - IndexName, which will be seeded with the value `customers-v1`
-- CacheRetention, which will be seeded with the value `18`, and if it exists, overridden with whatever value the env var `ENV_CACHE_RETENTION_SECONDS` holds
+- CacheRetention, which will be seeded with the value `86400`, and if it exists, overridden with whatever value the env var `ENV_CACHE_RETENTION_SECONDS` holds
 - LogLevel, which will be seeded with the value `DEBUG`, and if it exists, overridden with whatever value the flag `loglevel` holds
 - Sandbox, which will be seeded with the value `true`, and if exists, overridden with whatever value the env var `ENV_SANDBOX` holds and then from Consul if the consul seeder and/or watcher are provided.
 - WorkDuration, which will be seeded with the value `1s`, and if exists, overridden with whatever value the env var `ENV_WORK_DURATION` holds and then from Consul if the consul seeder and/or watcher are provided.
@@ -98,6 +98,7 @@ type ContextGetter interface {
 `Harvester` allows for dynamically changing the config value by monitoring a source. The following sources are available:
 
 - Consul, which supports monitoring for keys and key-prefixes.
+- Redis, which supports polling keys for changes.
 
 This feature has to be set up when creating a `Harvester` with the builder. Monitoring stops when the context passed to `Harvest` is cancelled. Watchers publish batches of changes to the internal monitor and do not own or close the notification channel supplied to `New`.
 
@@ -119,7 +120,7 @@ The `Harvester` builder pattern is used to create a `Harvester` instance. The bu
     )    
 ```
 
-The above snippet set's up a `Harvester` instance with Consul and Redis seed and monitor.
+The above snippet sets up a `Harvester` instance with Consul and Redis seed and monitor.
 
 ## Consul
 

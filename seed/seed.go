@@ -72,6 +72,9 @@ func (s *Seeder) SeedContext(ctx context.Context, cfg *config.Config) error {
 	if ctx == nil {
 		return errors.New("context is nil")
 	}
+	if cfg == nil {
+		return errors.New("config is nil")
+	}
 
 	seeded := make(fieldMap, len(cfg.Fields))
 	flagSet := flag.NewFlagSet("Harvester flags", flag.ContinueOnError)
@@ -83,12 +86,12 @@ func (s *Seeder) SeedContext(ctx context.Context, cfg *config.Config) error {
 		}
 		seeded[f] = false
 
-		err := processSeedField(f, seeded)
+		err := processSeedField(ctx, f, seeded)
 		if err != nil {
 			return err
 		}
 
-		err = processEnvField(f, seeded)
+		err = processEnvField(ctx, f, seeded)
 		if err != nil {
 			return err
 		}
@@ -98,7 +101,7 @@ func (s *Seeder) SeedContext(ctx context.Context, cfg *config.Config) error {
 			flagInfos = append(flagInfos, fi)
 		}
 
-		err = processFileField(f, seeded)
+		err = processFileField(ctx, f, seeded)
 		if err != nil {
 			return err
 		}
@@ -114,7 +117,7 @@ func (s *Seeder) SeedContext(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 
-	err := processFlags(flagInfos, flagSet, seeded)
+	err := processFlags(ctx, flagInfos, flagSet, seeded)
 	if err != nil {
 		return err
 	}
@@ -122,12 +125,12 @@ func (s *Seeder) SeedContext(ctx context.Context, cfg *config.Config) error {
 	return evaluateSeedMap(seeded)
 }
 
-func processSeedField(f *config.Field, seedMap fieldMap) error {
+func processSeedField(ctx context.Context, f *config.Field, seedMap fieldMap) error {
 	val, ok := f.Sources()[config.SourceSeed]
 	if !ok {
 		return nil
 	}
-	err := f.Set(val, 0)
+	err := f.SetContext(ctx, val, 0)
 	if err != nil {
 		return err
 	}
@@ -136,7 +139,7 @@ func processSeedField(f *config.Field, seedMap fieldMap) error {
 	return nil
 }
 
-func processEnvField(f *config.Field, seedMap fieldMap) error {
+func processEnvField(ctx context.Context, f *config.Field, seedMap fieldMap) error {
 	key, ok := f.Sources()[config.SourceEnv]
 	if !ok {
 		return nil
@@ -159,7 +162,7 @@ func processEnvField(f *config.Field, seedMap fieldMap) error {
 		return nil
 	}
 
-	err := f.Set(val, 0)
+	err := f.SetContext(ctx, val, 0)
 	if err != nil {
 		return err
 	}
@@ -168,7 +171,7 @@ func processEnvField(f *config.Field, seedMap fieldMap) error {
 	return nil
 }
 
-func processFileField(f *config.Field, seedMap fieldMap) error {
+func processFileField(ctx context.Context, f *config.Field, seedMap fieldMap) error {
 	key, ok := f.Sources()[config.SourceFile]
 	if !ok {
 		return nil
@@ -180,7 +183,7 @@ func processFileField(f *config.Field, seedMap fieldMap) error {
 		return nil
 	}
 
-	err = f.Set(strings.TrimRight(string(body), "\r\n"), 0)
+	err = f.SetContext(ctx, strings.TrimRight(string(body), "\r\n"), 0)
 	if err != nil {
 		return err
 	}
@@ -211,7 +214,7 @@ func (s *Seeder) processConsulField(ctx context.Context, f *config.Field, seedMa
 		slog.Debug("consul key does not exist", "key", key, "field", f.Name())
 		return nil
 	}
-	err = f.Set(*value, version)
+	err = f.SetContext(ctx, *value, version)
 	if err != nil {
 		return err
 	}
@@ -241,7 +244,7 @@ func (s *Seeder) processRedisField(ctx context.Context, f *config.Field, seedMap
 		slog.Debug("redis key does not exist", "key", key, "field", f.Name())
 		return nil
 	}
-	err = f.Set(*value, version)
+	err = f.SetContext(ctx, *value, version)
 	if err != nil {
 		return err
 	}
@@ -267,7 +270,7 @@ func processFlagField(f *config.Field, flagSet *flag.FlagSet) (*flagInfo, bool) 
 	return &flagInfo{key, f, &val}, true
 }
 
-func processFlags(infos []*flagInfo, flagSet *flag.FlagSet, seedMap fieldMap) error {
+func processFlags(ctx context.Context, infos []*flagInfo, flagSet *flag.FlagSet, seedMap fieldMap) error {
 	if len(infos) == 0 {
 		return nil
 	}
@@ -287,7 +290,7 @@ func processFlags(infos []*flagInfo, flagSet *flag.FlagSet, seedMap fieldMap) er
 			}
 		})
 		if hasFlag && info.value != nil {
-			err := info.field.Set(*info.value, 0)
+			err := info.field.SetContext(ctx, *info.value, 0)
 			if err != nil {
 				return err
 			}

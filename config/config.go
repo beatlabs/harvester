@@ -2,9 +2,11 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"sync"
 )
@@ -95,9 +97,9 @@ func (f *Field) Type() string {
 	return f.tp
 }
 
-// Sources getter.
+// Sources returns a copy of the field's configured sources.
 func (f *Field) Sources() map[Source]string {
-	return f.sources
+	return maps.Clone(f.sources)
 }
 
 // String returns string representation of field's value.
@@ -106,11 +108,22 @@ func (f *Field) String() string {
 }
 
 // Set the value of the field.
-// A version of 0 is the seeding sentinel: it always applies the value and bypasses
-// the version check. All seeding sources (seed tag, env, file, consul, redis, flag)
-// use version 0. Only the monitoring path (consul, redis watchers) supplies a
-// non-zero version, enabling the "reject older/same version" guard below.
+// A version of 0 is the override sentinel: it always applies the value, bypasses
+// the version check, and preserves any existing non-zero version so later
+// monitoring events with older or equal versions do not clobber the override.
+// Non-zero versions (for example Consul ModifyIndex or Redis watcher versions)
+// enforce the "reject older/same version" guard.
 func (f *Field) Set(value string, version uint64) error {
+	return f.SetContext(context.Background(), value, version)
+}
+
+// SetContext sets the value of the field and cancels notification delivery if
+// ctx is done before the notification channel accepts the update.
+func (f *Field) SetContext(ctx context.Context, value string, version uint64) error {
+	if ctx == nil {
+		return errors.New("context is nil")
+	}
+
 	f.mu.Lock()
 	locked := true
 	defer func() {
@@ -119,7 +132,7 @@ func (f *Field) Set(value string, version uint64) error {
 		}
 	}()
 
-	// version == 0 is the seeding sentinel; skip version guards and always apply.
+	// version == 0 is the override sentinel; skip version guards and always apply.
 	if version != 0 && version < f.version {
 		slog.Warn("version is older than the field's", "field", f.name, "old", f.version, "new", version)
 		return nil
@@ -136,26 +149,31 @@ func (f *Field) Set(value string, version uint64) error {
 		return err
 	}
 
-	f.version = version
+	if version != 0 {
+		f.version = version
+	}
 	slog.Debug("field updated", "field", f.name, "version", version)
 	currentValue := f.structField.String()
 	f.mu.Unlock()
 	locked = false
-	f.sendNotification(prevValue, currentValue)
+	f.sendNotification(ctx, prevValue, currentValue)
 	return nil
 }
 
-func (f *Field) sendNotification(prev string, current string) {
+func (f *Field) sendNotification(ctx context.Context, prev string, current string) {
 	if f.chNotify == nil {
 		return
 	}
 	f.notifyMu.Lock()
 	defer f.notifyMu.Unlock()
-	f.chNotify <- ChangeNotification{
+	select {
+	case f.chNotify <- ChangeNotification{
 		Name:     f.name,
 		Type:     f.tp,
 		Previous: prev,
 		Current:  current,
+	}:
+	case <-ctx.Done():
 	}
 }
 
@@ -164,8 +182,8 @@ type Config struct {
 	Fields []*Field
 }
 
-// New creates a new monitor.
-func New(cfg interface{}, chNotify chan<- ChangeNotification) (*Config, error) {
+// New creates a new config.
+func New(cfg any, chNotify chan<- ChangeNotification) (*Config, error) {
 	if cfg == nil {
 		return nil, errors.New("configuration is nil")
 	}

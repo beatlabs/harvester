@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -199,6 +200,80 @@ func TestField_SetDoesNotHoldMutexWhileSendingNotification(t *testing.T) {
 	assert.Equal(t, "second", second.Current)
 	<-firstDone
 	<-secondDone
+}
+
+func TestField_SetZeroVersionPreservesExistingVersion(t *testing.T) {
+	c := struct {
+		Value sync.String `consul:"/config/value" flag:"value"`
+	}{}
+	cfg, err := New(&c, nil)
+	require.NoError(t, err)
+
+	require.NoError(t, cfg.Fields[0].Set("from-consul", 42))
+	assert.Equal(t, "from-consul", c.Value.Get())
+	assert.Equal(t, uint64(42), cfg.Fields[0].version)
+
+	// Override with version 0 (e.g., CLI flag) should apply and preserve version 42.
+	require.NoError(t, cfg.Fields[0].Set("from-flag", 0))
+	assert.Equal(t, "from-flag", c.Value.Get())
+	assert.Equal(t, uint64(42), cfg.Fields[0].version)
+
+	// Subsequent watch event with version 42 must not overwrite the CLI flag value.
+	require.NoError(t, cfg.Fields[0].Set("from-consul", 42))
+	assert.Equal(t, "from-flag", c.Value.Get())
+
+	// Newer watch event with version 43 should still apply.
+	require.NoError(t, cfg.Fields[0].Set("from-consul-v43", 43))
+	assert.Equal(t, "from-consul-v43", c.Value.Get())
+}
+
+func TestField_SetContext_CancelsBlockedNotification(t *testing.T) {
+	c := struct {
+		Value sync.String `seed:"initial"`
+	}{}
+	notifications := make(chan ChangeNotification)
+	cfg, err := New(&c, notifications)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- cfg.Fields[0].SetContext(ctx, "updated", 1)
+	}()
+
+	require.Eventually(t, func() bool { return c.Value.Get() == "updated" }, time.Second, time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("SetContext remained blocked after context cancellation")
+	}
+}
+
+func TestField_SetContext_NilContext(t *testing.T) {
+	c := struct {
+		Value sync.String `seed:"initial"`
+	}{}
+	cfg, err := New(&c, nil)
+	require.NoError(t, err)
+
+	err = cfg.Fields[0].SetContext(nil, "updated", 1) //nolint:staticcheck // asserting the nil-context guard
+	require.EqualError(t, err, "context is nil")
+}
+
+func TestField_SourcesReturnsCopy(t *testing.T) {
+	c := struct {
+		Value sync.String `seed:"initial" env:"ENV_VALUE"`
+	}{}
+	cfg, err := New(&c, nil)
+	require.NoError(t, err)
+
+	sources := cfg.Fields[0].Sources()
+	sources[SourceConsul] = "/mutated"
+	_, exists := cfg.Fields[0].Sources()[SourceConsul]
+	assert.False(t, exists)
 }
 
 type testNestedConfig struct {

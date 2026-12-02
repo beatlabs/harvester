@@ -279,6 +279,15 @@ func TestWatcher_MonitorBackoffResetsAfterSuccess(t *testing.T) {
 	assert.Equal(t, 3, client.calls)
 }
 
+func TestNewClonesKeys(t *testing.T) {
+	keys := []string{testRedisKey1}
+	w, err := New(&redis.Client{}, time.Second, keys)
+	require.NoError(t, err)
+
+	keys[0] = "mutated"
+	assert.Equal(t, []string{testRedisKey1}, w.keys)
+}
+
 type failClientStub struct {
 	*redis.Client
 	mGetFn func(ctx context.Context, keys ...string) *redis.SliceCmd
