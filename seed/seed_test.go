@@ -348,15 +348,14 @@ func TestSeeder_SeedContext_CancelledGetter(t *testing.T) {
 }
 
 func TestSeeder_Seed_FileWithTrailingNewline(t *testing.T) {
-	file := t.TempDir() + "/value"
-	require.NoError(t, os.WriteFile(file, []byte("42\n"), 0o600))
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("value", []byte("42\n"), 0o600))
 
 	c := struct {
-		Age sync.Int64 `file:"unused"`
+		Age sync.Int64 `file:"value"`
 	}{}
 	cfg, err := config.New(&c, nil)
 	require.NoError(t, err)
-	cfg.Fields[0].Sources()[config.SourceFile] = file
 
 	require.NoError(t, New().Seed(cfg))
 	assert.Equal(t, int64(42), c.Age.Get())
@@ -499,4 +498,10 @@ func (tcg *stubGetter) Get(key string) (*string, uint64, error) {
 	}
 	val = "true"
 	return &val, 1, nil
+}
+
+func TestSeedContext_NilConfig(t *testing.T) {
+	s := New()
+	err := s.SeedContext(t.Context(), nil)
+	require.EqualError(t, err, "config is nil")
 }

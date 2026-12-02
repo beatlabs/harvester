@@ -1,8 +1,10 @@
 package monitor
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -16,9 +18,7 @@ import (
 func TestNew(t *testing.T) {
 	cfg, err := config.New(&testConfig{}, nil)
 	require.NoError(t, err)
-	errCfg, err := config.New(&testConfig{}, nil)
-	require.NoError(t, err)
-	errCfg.Fields[3].Sources()[config.SourceConsul] = "/config/balance"
+	errCfg, err := config.New(&duplicateEnvConfig{}, nil)
 	require.NoError(t, err)
 	watchers := []Watcher{&testWatcher{}}
 	type args struct {
@@ -60,11 +60,49 @@ func TestNewRejectsMultipleMonitoringSources(t *testing.T) {
 func TestMonitor_Monitor_Error(t *testing.T) {
 	cfg, err := config.New(&testConfig{}, nil)
 	require.NoError(t, err)
-	watchers := []Watcher{&testWatcher{}, &testWatcher{err: true}}
+	first := &cancelTrackingWatcher{ctxDone: make(chan struct{})}
+	watchers := []Watcher{first, &testWatcher{err: true}}
 	mon, err := New(cfg, watchers...)
 	require.NoError(t, err)
 	err = mon.Monitor(context.Background())
 	require.Error(t, err)
+	select {
+	case <-first.ctxDone:
+	case <-time.After(time.Second):
+		t.Fatal("expected first watcher context to be cancelled on subsequent watcher error")
+	}
+}
+
+func TestMonitor_Monitor_NilContext(t *testing.T) {
+	cfg, err := config.New(&testConfig{}, nil)
+	require.NoError(t, err)
+	mon, err := New(cfg, &testWatcher{})
+	require.NoError(t, err)
+	err = mon.Monitor(nil) //nolint:staticcheck // asserting the nil-context guard
+	require.EqualError(t, err, "context is nil")
+}
+
+func TestMonitor_ApplyChangeDoesNotLogRawValueOnError(t *testing.T) {
+	defaultLogger := slog.Default()
+	t.Cleanup(func() {
+		slog.SetDefault(defaultLogger)
+	})
+	var buf bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+
+	c := &failingSecretConfig{}
+	cfg, err := config.New(c, nil)
+	require.NoError(t, err)
+	mon, err := New(cfg, &testWatcher{})
+	require.NoError(t, err)
+
+	mon.applyChange(t.Context(), []*change.Change{
+		change.New(config.SourceConsul, "/config/secret", "super-secret-invalid", 1),
+	})
+
+	assert.Contains(t, buf.String(), "failed to set value")
+	assert.NotContains(t, buf.String(), "value=")
+	assert.NotContains(t, buf.String(), "super-secret-invalid")
 }
 
 func TestMonitor_Monitor(t *testing.T) {
@@ -103,6 +141,33 @@ type testConfig struct {
 
 type multiSourceConfig struct {
 	Value sync.String `consul:"/config/value" redis:"config/value"`
+}
+
+type duplicateEnvConfig struct {
+	First  sync.String `env:"ENV_DUP"`
+	Second sync.String `env:"ENV_DUP"`
+}
+
+type failingSecretType struct{}
+
+func (*failingSecretType) String() string { return "***" }
+
+func (*failingSecretType) SetString(string) error { return errors.New("invalid secret format") }
+
+type failingSecretConfig struct {
+	Token failingSecretType `consul:"/config/secret"`
+}
+
+type cancelTrackingWatcher struct {
+	ctxDone chan struct{}
+}
+
+func (w *cancelTrackingWatcher) Watch(ctx context.Context, _ chan<- []*change.Change) error {
+	go func() {
+		<-ctx.Done()
+		close(w.ctxDone)
+	}()
+	return nil
 }
 
 type testWatcher struct {

@@ -40,18 +40,25 @@ type config struct {
 
 func (c *config) String() string {
 	return fmt.Sprintf("config: IndexName: %s CacheRetention: %d LogLevel: %s OpeningBalance: %f AccessToken: %s Email: %s",
-		c.IndexName.Get(), c.CacheRetention.Get(), c.LogLevel.Get(), c.OpeningBalance.Get(), c.AccessToken.Get(),
+		c.IndexName.Get(), c.CacheRetention.Get(), c.LogLevel.Get(), c.OpeningBalance.Get(), c.AccessToken.String(),
 		c.Email.String())
 }
 
 func main() {
 	ctx, cnl := context.WithCancel(context.Background())
-	defer cnl()
+
+	redisClient := createRedisClient()
+	defer func() {
+		if err := redisClient.Close(); err != nil {
+			log.Printf("failed to close redis client: %v", err)
+		}
+	}()
 
 	setEnvVarCacheRetention()
 	seedConsulAccessToken("currentaccesstoken")
-	err := setRedisOpeningBalance(ctx, "1000")
+	err := setRedisOpeningBalance(ctx, redisClient, "1000")
 	if err != nil {
+		cnl()
 		log.Printf("failed to set redis opening balance: %v", err)
 		return
 	}
@@ -63,13 +70,21 @@ func main() {
 	wg.Add(1)
 
 	go func() {
-		for change := range chNotify {
-			log.Printf("notification: %s", change.String())
+		defer wg.Done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case change := <-chNotify:
+				log.Printf("notification: %s", change.String())
+			}
 		}
-		wg.Done()
 	}()
 
-	redisClient := createRedisClient()
+	defer func() {
+		cnl()
+		wg.Wait()
+	}()
 
 	h, err := harvester.New(&cfg, chNotify,
 		harvester.WithConsulSeed(consulAddress, consulDC, consulToken, 0),
@@ -91,7 +106,7 @@ func main() {
 	log.Println(cfg.String())
 
 	seedConsulAccessToken("newtaccesstoken")
-	err = setRedisOpeningBalance(ctx, "2000")
+	err = setRedisOpeningBalance(ctx, redisClient, "2000")
 	if err != nil {
 		log.Printf("failed to set redis opening balance: %v", err)
 		return
@@ -122,8 +137,8 @@ func seedConsulAccessToken(accessToken string) {
 	}
 }
 
-func setRedisOpeningBalance(ctx context.Context, amount string) error {
-	_, err := createRedisClient().Set(ctx, "opening-balance", amount, 0).Result()
+func setRedisOpeningBalance(ctx context.Context, client redis.UniversalClient, amount string) error {
+	_, err := client.Set(ctx, "opening-balance", amount, 0).Result()
 	if err != nil {
 		return err
 	}
