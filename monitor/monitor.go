@@ -82,12 +82,21 @@ func generateMap(ff []*config.Field) (sourceMap, error) {
 
 // Monitor configuration changes by starting watchers per source.
 func (m *Monitor) Monitor(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("context is nil")
+	}
+
+	watchCtx, cancel := context.WithCancel(ctx)
 	ch := make(chan []*change.Change)
-	go m.monitor(ctx, ch)
+	go func() {
+		defer cancel()
+		m.monitor(watchCtx, ch)
+	}()
 
 	for _, w := range m.ww {
-		err := w.Watch(ctx, ch)
+		err := w.Watch(watchCtx, ch)
 		if err != nil {
+			cancel()
 			return err
 		}
 	}
@@ -100,12 +109,12 @@ func (m *Monitor) monitor(ctx context.Context, ch <-chan []*change.Change) {
 		case <-ctx.Done():
 			return
 		case c := <-ch:
-			m.applyChange(c)
+			m.applyChange(ctx, c)
 		}
 	}
 }
 
-func (m *Monitor) applyChange(cc []*change.Change) {
+func (m *Monitor) applyChange(ctx context.Context, cc []*change.Change) {
 	for _, c := range cc {
 		mp, ok := m.mp[c.Source()]
 		if !ok {
@@ -118,9 +127,9 @@ func (m *Monitor) applyChange(cc []*change.Change) {
 			continue
 		}
 
-		err := fld.Set(c.Value(), c.Version())
+		err := fld.SetContext(ctx, c.Value(), c.Version())
 		if err != nil {
-			slog.Error("failed to set value", "value", c.Value(), "type", fld.Type(), "name", fld.Name(),
+			slog.Error("failed to set value", "type", fld.Type(), "name", fld.Name(),
 				"source", c.Source(), "err", err)
 			continue
 		}

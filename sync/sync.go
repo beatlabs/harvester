@@ -206,13 +206,13 @@ func (s *StringMap) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// String returns a string representation of the value.
+// String returns a deterministic string representation of the value.
 func (s *StringMap) String() string {
 	m := s.Get()
 	b := new(bytes.Buffer)
 	firstChar := ""
-	for key, value := range m {
-		_, _ = fmt.Fprintf(b, "%s%s=%q", firstChar, key, value)
+	for _, key := range slices.Sorted(maps.Keys(m)) {
+		_, _ = fmt.Fprintf(b, "%s%s=%q", firstChar, key, m[key])
 		firstChar = ","
 	}
 	return b.String()
@@ -228,7 +228,7 @@ func (s *StringMap) SetString(val string) error {
 		s.Set(dict)
 		return nil
 	}
-	for _, pair := range strings.Split(val, ",") {
+	for pair := range strings.SplitSeq(val, ",") {
 		var items []string
 		if strings.Contains(pair, "=") {
 			items = strings.SplitN(pair, "=", 2)
@@ -282,7 +282,7 @@ func (s *StringSlice) SetString(val string) error {
 		s.Set(slice)
 		return nil
 	}
-	for _, item := range strings.Split(val, ",") {
+	for item := range strings.SplitSeq(val, ",") {
 		trimmed := strings.TrimSpace(item)
 		if trimmed == "" {
 			continue
