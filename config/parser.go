@@ -22,7 +22,7 @@ func newParser() *parser {
 	return &parser{}
 }
 
-func (p *parser) ParseCfg(cfg interface{}, chNotify chan<- ChangeNotification) ([]*Field, error) {
+func (p *parser) ParseCfg(cfg any, chNotify chan<- ChangeNotification) ([]*Field, error) {
 	p.dups = make(map[Source]map[string]bool)
 
 	value := reflect.ValueOf(cfg)
@@ -47,7 +47,7 @@ func (p *parser) ParseCfg(cfg interface{}, chNotify chan<- ChangeNotification) (
 func (p *parser) getFields(prefix string, tp reflect.Type, val reflect.Value, chNotify chan<- ChangeNotification) ([]*Field, error) {
 	var ff []*Field
 
-	for i := 0; i < tp.NumField(); i++ {
+	for i := range tp.NumField() {
 		f := tp.Field(i)
 		fieldValue := val.Field(i)
 
@@ -81,11 +81,10 @@ func (p *parser) createField(prefix string, f reflect.StructField, val reflect.V
 		return nil, err
 	}
 
-	// Duplicate key detection is intentionally limited to Consul and Redis.
-	// For env, flag, and file tags, the Go compiler enforces struct field name
-	// uniqueness, which makes duplicate tag values harmless in practice. For
-	// Consul and Redis, multiple fields could share the same remote key string,
-	// causing silent overwrites at runtime — so we reject duplicates eagerly here.
+	// Duplicate key detection is enforced for Consul, Redis, and Flag sources.
+	// Multiple fields sharing the same Consul, Redis, or CLI flag key would cause
+	// ambiguous updates or flag redefinition panics at runtime, so we reject
+	// duplicates eagerly here.
 	value, ok := fld.Sources()[SourceConsul]
 	if ok {
 		if p.isKeyValueDuplicate(SourceConsul, value) {

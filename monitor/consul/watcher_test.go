@@ -59,8 +59,9 @@ func TestWatcher_Watch(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-		"missing context": {args: args{}, wantErr: true},
-		"missing chan":    {args: args{ctx: context.Background()}, wantErr: true},
+		"missing context":       {args: args{}, wantErr: true},
+		"missing chan":          {args: args{ctx: context.Background()}, wantErr: true},
+		"unsupported item type": {args: args{ctx: context.Background(), ch: make(chan []*change.Change)}, wantErr: true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

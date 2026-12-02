@@ -1,9 +1,10 @@
-// Package consul handles the monitor capabilities of harvester using ConsulLogger.
+// Package consul handles the monitor capabilities of harvester using Consul.
 package consul
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path"
 	"time"
@@ -14,7 +15,10 @@ import (
 	"github.com/hashicorp/consul/api/watch"
 )
 
-const keyType = "key"
+const (
+	keyType       = "key"
+	keyPrefixType = "keyprefix"
+)
 
 // Item definition.
 type Item struct {
@@ -35,10 +39,10 @@ func NewKeyItemWithPrefix(key, prefix string) Item {
 
 // NewPrefixItem creates a prefix key watch item for the watcher.
 func NewPrefixItem(key string) Item {
-	return Item{tp: "keyprefix", key: key}
+	return Item{tp: keyPrefixType, key: key}
 }
 
-// Watcher of ConsulLogger changes.
+// Watcher of Consul changes.
 type Watcher struct {
 	cl    *api.Client
 	dc    string
@@ -76,31 +80,39 @@ func (w *Watcher) Watch(ctx context.Context, ch chan<- []*change.Change) error {
 	if ch == nil {
 		return errors.New("change channel is nil")
 	}
+	plans := make([]*watch.Plan, 0, len(w.ii))
 	for _, i := range w.ii {
 		var pl *watch.Plan
 		var err error
 		switch i.tp {
 		case keyType:
 			pl, err = w.createKeyPlanWithPrefix(ctx, i.key, i.prefix, ch)
-		case "keyprefix":
+		case keyPrefixType:
 			pl, err = w.createKeyPrefixPlan(ctx, i.key, ch)
+		default:
+			return fmt.Errorf("unsupported watch item type %q", i.tp)
 		}
 		if err != nil {
 			return err
 		}
-		w.pp = append(w.pp, pl)
-		go func(tp, key string) {
-			err := pl.RunWithClientAndHclog(w.cl, logger)
+		plans = append(plans, pl)
+	}
+
+	w.pp = append(w.pp, plans...)
+	for idx, pl := range plans {
+		item := w.ii[idx]
+		go func(plan *watch.Plan, tp, key string) {
+			err := plan.RunWithClientAndHclog(w.cl, logger)
 			if err != nil {
-				slog.Error("plan failed", "plan", tp, "type", key, "err", err)
+				slog.Error("plan failed", "plan", tp, "key", key, "err", err)
 			} else {
-				slog.Debug("plan running", "plan", tp, "type", key)
+				slog.Debug("plan stopped", "plan", tp, "key", key)
 			}
-		}(i.tp, i.key)
+		}(pl, item.tp, item.key)
 	}
 	go func() {
 		<-ctx.Done()
-		for _, pl := range w.pp {
+		for _, pl := range plans {
 			pl.Stop()
 		}
 		slog.Debug("all watch plans have been stopped")
@@ -114,7 +126,7 @@ func (w *Watcher) createKeyPlanWithPrefix(ctx context.Context, key, prefix strin
 	if err != nil {
 		return nil, err
 	}
-	pl.Handler = func(_ uint64, data interface{}) {
+	pl.Handler = func(_ uint64, data any) {
 		if data == nil {
 			return
 		}
@@ -133,11 +145,11 @@ func (w *Watcher) createKeyPlanWithPrefix(ctx context.Context, key, prefix strin
 }
 
 func (w *Watcher) createKeyPrefixPlan(ctx context.Context, keyPrefix string, ch chan<- []*change.Change) (*watch.Plan, error) {
-	pl, err := w.getPlan("keyprefix", keyPrefix)
+	pl, err := w.getPlan(keyPrefixType, keyPrefix)
 	if err != nil {
 		return nil, err
 	}
-	pl.Handler = func(_ uint64, data interface{}) {
+	pl.Handler = func(_ uint64, data any) {
 		if data == nil {
 			return
 		}
@@ -146,7 +158,7 @@ func (w *Watcher) createKeyPrefixPlan(ctx context.Context, keyPrefix string, ch 
 			slog.Error("data is not a kv pairs", "data", data)
 		} else {
 			cc := make([]*change.Change, len(pp))
-			for i := 0; i < len(pp); i++ {
+			for i := range pp {
 				cc[i] = change.New(config.SourceConsul, pp[i].Key, string(pp[i].Value), pp[i].ModifyIndex)
 			}
 			select {
@@ -160,7 +172,7 @@ func (w *Watcher) createKeyPrefixPlan(ctx context.Context, keyPrefix string, ch 
 }
 
 func (w *Watcher) getPlan(tp, key string) (*watch.Plan, error) {
-	params := map[string]interface{}{}
+	params := map[string]any{}
 	params["datacenter"] = w.dc
 	params["token"] = w.token
 	if tp == keyType {

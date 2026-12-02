@@ -29,12 +29,12 @@ func TestExampleHelpersIntegration(t *testing.T) {
 	require.NotNil(t, pair)
 	assert.Equal(t, "integration-token", string(pair.Value))
 
-	err = setRedisOpeningBalance(context.Background(), "1234.56")
-	require.NoError(t, err)
 	client := createRedisClient()
 	t.Cleanup(func() {
 		assert.NoError(t, client.Close())
 	})
+	err = setRedisOpeningBalance(context.Background(), client, "1234.56")
+	require.NoError(t, err)
 	got, err := client.Get(context.Background(), "opening-balance").Result()
 	require.NoError(t, err)
 	assert.Equal(t, "1234.56", got)
