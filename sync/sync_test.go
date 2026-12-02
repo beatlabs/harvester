@@ -448,3 +448,16 @@ func TestStringSlice_UnmarshalJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a", "b"}, b.Get())
 }
+
+func TestStringMap_StringDeterministic(t *testing.T) {
+	var sm StringMap
+	sm.Set(map[string]string{
+		"c": "3",
+		"a": "1",
+		"b": "2",
+	})
+
+	for range 20 {
+		assert.Equal(t, `a="1",b="2",c="3"`, sm.String())
+	}
+}

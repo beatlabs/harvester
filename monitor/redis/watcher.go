@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/beatlabs/harvester/change"
@@ -40,7 +41,7 @@ func New(client redis.UniversalClient, pollInterval time.Duration, keys []string
 
 	return &Watcher{
 		client:       client,
-		keys:         keys,
+		keys:         slices.Clone(keys),
 		versions:     make([]uint64, len(keys)),
 		hashes:       make([]string, len(keys)),
 		pollInterval: pollInterval,

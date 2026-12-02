@@ -37,7 +37,8 @@ func TestConfigString(t *testing.T) {
 	assert.Contains(t, got, "CacheRetention: 86400")
 	assert.Contains(t, got, "LogLevel: INFO")
 	assert.Contains(t, got, "OpeningBalance: 123.450000")
-	assert.Contains(t, got, "AccessToken: secret")
+	assert.Contains(t, got, "AccessToken: ***")
+	assert.NotContains(t, got, "secret")
 	assert.Contains(t, got, "Email: bar@example.com")
 	assert.True(t, strings.HasPrefix(got, "config:"))
 }
