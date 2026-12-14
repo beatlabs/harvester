@@ -20,18 +20,3 @@ Follow [CONTRIBUTE.md](CONTRIBUTE.md). [Sign off](SIGNYOURWORK.md) every
 commit with `git commit -s`. Address one discussed issue per
 [PR](.github/PULL_REQUEST_TEMPLATE.md) and link it in the description.
 Do not merge without at least two curator approvals.
-
-## GitNexus
-
-Use the `harvester` index. On a stale-index warning run `npx gitnexus analyze`
-before retrying. Keep generated changes to `AGENTS.md` and `CLAUDE.md` out
-of commits. Use `gitnexus_query` for unfamiliar flows and
-`gitnexus_context` for symbol details.
-
-- Before editing any symbol, run
-  `gitnexus_impact({target: "symbolName", direction: "upstream"})`.
-  Report direct callers, affected processes and risk to the user.
-  Warn the user before proceeding on HIGH or CRITICAL risk.
-- Rename symbols with `gitnexus_rename`. Never use find-and-replace.
-- Before committing, run `gitnexus_detect_changes()` and verify only intended
-  symbols and flows changed.
